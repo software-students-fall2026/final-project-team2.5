@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Imagscii</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <h1>Imagscii</h1>
+    <p>Turn a photo into ASCII art. Upload a file or capture one from your camera.</p>
+
+    <section>
+      <h2>Source</h2>
+      <label>
+        Upload an image
+        <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+      </label>
+      <div>
+        <button type="button" id="start-camera">Start camera</button>
+        <button type="button" id="capture" disabled>Capture frame</button>
+        <button type="button" id="stop-camera" disabled>Stop camera</button>
+      </div>
+      <video id="camera" autoplay playsinline muted hidden></video>
+      <canvas id="snapshot" hidden></canvas>
+      <img id="preview" alt="Selected image preview" hidden>
+    </section>
+
+    <section>
+      <h2>Settings</h2>
+      <label>
+        Character size
+        <input id="font-size" type="number" min="8" max="64" value="16">
+      </label>
+      <label>
+        Spacing
+        <input id="spacing" type="number" min="1" max="32" value="8">
+      </label>
+      <button type="button" id="convert" disabled>Convert</button>
+      <p id="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>ASCII result</h2>
+      <img id="result" alt="ASCII conversion result" hidden>
+    </section>
+  </main>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
