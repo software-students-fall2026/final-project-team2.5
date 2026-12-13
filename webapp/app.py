@@ -37,12 +37,18 @@ def create_app():
             font_size = int(request.form.get("font_size", "16"))
             spacing = int(request.form.get("spacing", "8"))
         except ValueError:
-            return jsonify({"error": "Character size and spacing must be whole numbers."}), 400
+            return (
+                jsonify({"error": "Character size and spacing must be whole numbers."}),
+                400,
+            )
 
         if not 8 <= font_size <= 64 or not 1 <= spacing <= 32:
-            return jsonify(
-                {"error": "Character size must be 8-64 and spacing must be 1-32."}
-            ), 400
+            return (
+                jsonify(
+                    {"error": "Character size must be 8-64 and spacing must be 1-32."}
+                ),
+                400,
+            )
 
         image_bytes = upload.read()
         if not image_bytes:
