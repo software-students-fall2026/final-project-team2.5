@@ -3,7 +3,7 @@ import os
 
 from flask import Flask, jsonify, render_template, request, send_file
 
-from imagscii_client import convert_image
+from conversion_service import ConversionError, ConversionTimeout, convert_image
 
 ALLOWED_TYPES = {
     "image/png",
@@ -18,10 +18,19 @@ ALLOWED_TYPES = {
 def create_app():
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+    app.config["API_CLIENT_URL"] = os.getenv("API_CLIENT_URL", "http://localhost:5001")
 
     @app.get("/")
     def index():
         return render_template("index.html")
+
+    @app.get("/health")
+    def health():
+        return jsonify({"status": "ok", "service": "webapp"})
+
+    @app.errorhandler(413)
+    def file_too_large(_error):
+        return jsonify({"error": "Maximum request size is 8 MB."}), 413
 
     @app.post("/convert")
     def convert():
@@ -55,14 +64,25 @@ def create_app():
             return jsonify({"error": "The uploaded file is empty."}), 400
 
         try:
-            result = convert_image(image_bytes, font_size, spacing)
-        except Exception as exc:
-            return jsonify({"error": f"Conversion failed: {exc}"}), 502
+            result = convert_image(
+                image_bytes,
+                font_size,
+                spacing,
+                base_url=app.config["API_CLIENT_URL"],
+                filename=upload.filename,
+                mimetype=content_type or "application/octet-stream",
+            )
+        except ConversionTimeout as exc:
+            app.logger.warning("Conversion timed out", exc_info=True)
+            return jsonify({"error": str(exc)}), 504
+        except ConversionError as exc:
+            app.logger.warning("Conversion service failed", exc_info=True)
+            return jsonify({"error": str(exc)}), 502
 
         return send_file(
-            io.BytesIO(result),
-            mimetype="image/jpeg",
-            download_name="ascii.jpg",
+            io.BytesIO(result.data),
+            mimetype=result.mimetype,
+            download_name=result.filename,
         )
 
     return app
@@ -71,4 +91,4 @@ def create_app():
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")), debug=True)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
