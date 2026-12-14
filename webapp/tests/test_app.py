@@ -1,16 +1,33 @@
 import io
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
+import requests
 
 from app import create_app
+from conversion_service import ConversionError, ConversionResult, ConversionTimeout
+
+JPEG = b"\xff\xd8\xffresult"
+PNG = b"\x89PNG\r\n\x1a\nresult"
 
 
 @pytest.fixture
 def client():
     app = create_app()
-    app.config["TESTING"] = True
+    app.config.update(TESTING=True, API_CLIENT_URL="http://api-client:5001")
     return app.test_client()
+
+
+def post_image(client, data=b"fakepng", filename="photo.png", font_size="16", spacing="8"):
+    return client.post(
+        "/convert",
+        data={
+            "file": (io.BytesIO(data), filename),
+            "font_size": font_size,
+            "spacing": spacing,
+        },
+        content_type="multipart/form-data",
+    )
 
 
 def test_index(client):
@@ -19,94 +36,97 @@ def test_index(client):
     assert b"Turn a photo into ASCII art." in response.data
 
 
+def test_health(client):
+    assert client.get("/health").json == {"status": "ok", "service": "webapp"}
+
+
+def test_service_url_from_environment(monkeypatch):
+    monkeypatch.setenv("API_CLIENT_URL", "http://internal:5001")
+    assert create_app().config["API_CLIENT_URL"] == "http://internal:5001"
+
+
 def test_convert_missing_file(client):
     response = client.post("/convert", data={})
     assert response.status_code == 400
     assert b"Choose an image" in response.data
 
 
+def test_convert_empty_filename(client):
+    assert post_image(client, filename="").status_code == 400
+
+
 def test_convert_rejects_text_file(client):
-    response = client.post(
-        "/convert",
-        data={
-            "file": (io.BytesIO(b"hello"), "notes.txt"),
-            "font_size": "16",
-            "spacing": "8",
-        },
-        content_type="multipart/form-data",
-    )
+    response = post_image(client, data=b"hello", filename="notes.txt")
     assert response.status_code == 415
 
 
 def test_convert_rejects_non_numeric_settings(client):
-    response = client.post(
-        "/convert",
-        data={
-            "file": (io.BytesIO(b"fakepng"), "photo.png"),
-            "font_size": "large",
-            "spacing": "8",
-        },
-        content_type="multipart/form-data",
-    )
+    response = post_image(client, font_size="large")
     assert response.status_code == 400
     assert b"whole numbers" in response.data
 
 
-def test_convert_rejects_out_of_range_settings(client):
-    response = client.post(
-        "/convert",
-        data={
-            "file": (io.BytesIO(b"fakepng"), "photo.png"),
-            "font_size": "4",
-            "spacing": "8",
-        },
-        content_type="multipart/form-data",
-    )
+@pytest.mark.parametrize("font_size, spacing", [("4", "8"), ("65", "8"), ("16", "0"), ("16", "33")])
+def test_convert_rejects_out_of_range_settings(client, font_size, spacing):
+    response = post_image(client, font_size=font_size, spacing=spacing)
     assert response.status_code == 400
     assert b"Character size must be 8-64" in response.data
 
 
 def test_convert_rejects_empty_file(client):
-    response = client.post(
-        "/convert",
-        data={
-            "file": (io.BytesIO(b""), "photo.png"),
-            "font_size": "16",
-            "spacing": "8",
-        },
-        content_type="multipart/form-data",
-    )
+    response = post_image(client, data=b"")
     assert response.status_code == 400
     assert b"empty" in response.data
 
 
-def test_convert_success(client):
-    with patch("app.convert_image", return_value=b"jpeg-bytes") as mocked:
-        response = client.post(
-            "/convert",
-            data={
-                "file": (io.BytesIO(b"fakepng"), "photo.png"),
-                "font_size": "16",
-                "spacing": "8",
-            },
-            content_type="multipart/form-data",
-        )
+@pytest.mark.parametrize("data, mime, name", [(JPEG, "image/jpeg", "ascii.jpg"), (PNG, "image/png", "ascii.png")])
+def test_convert_success(client, data, mime, name):
+    result = ConversionResult(data, mime, name)
+    with patch("app.convert_image", return_value=result) as mocked:
+        response = post_image(client)
     assert response.status_code == 200
-    assert response.data == b"jpeg-bytes"
-    assert response.mimetype == "image/jpeg"
-    mocked.assert_called_once_with(b"fakepng", 16, 8)
+    assert response.data == data
+    assert response.mimetype == mime
+    assert name in response.headers["Content-Disposition"]
+    mocked.assert_called_once_with(
+        b"fakepng", 16, 8,
+        base_url="http://api-client:5001",
+        filename="photo.png",
+        mimetype="image/png",
+    )
 
 
 def test_convert_upstream_failure(client):
-    with patch("app.convert_image", side_effect=RuntimeError("upstream down")):
-        response = client.post(
-            "/convert",
-            data={
-                "file": (io.BytesIO(b"fakepng"), "photo.png"),
-                "font_size": "16",
-                "spacing": "8",
-            },
-            content_type="multipart/form-data",
-        )
+    with patch("app.convert_image", side_effect=ConversionError("Conversion service is unavailable.")):
+        response = post_image(client)
     assert response.status_code == 502
-    assert b"upstream down" in response.data
+    assert response.json["error"] == "Conversion service is unavailable."
+
+
+def test_convert_timeout(client):
+    with patch("app.convert_image", side_effect=ConversionTimeout("Conversion timed out. Please try again.")):
+        response = post_image(client)
+    assert response.status_code == 504
+    assert "timed out" in response.json["error"]
+
+
+def test_upload_too_large(client):
+    client.application.config["MAX_CONTENT_LENGTH"] = 32
+    with patch("app.convert_image") as mocked:
+        response = post_image(client, data=b"a" * 100)
+    assert response.status_code == 413
+    assert "8 MB" in response.json["error"]
+    mocked.assert_not_called()
+
+
+def test_route_uses_http_client(client):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.content = PNG
+    with patch("conversion_service.requests.post", return_value=response) as post:
+        result = post_image(client, filename="source.jpg", font_size="12", spacing="4")
+    assert result.status_code == 200
+    assert result.data == PNG
+    assert post.call_args.args[0] == "http://api-client:5001/convert"
+    assert post.call_args.kwargs["files"]["file"] == ("source.jpg", b"fakepng", "image/jpeg")
+    assert post.call_args.kwargs["data"] == {"font_size": "12", "spacing": "4"}
