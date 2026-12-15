@@ -1,9 +1,14 @@
 import io
 import os
 
-from flask import Flask, jsonify, render_template, request, send_file
+from dotenv import load_dotenv
 
 from conversion_service import ConversionError, ConversionTimeout, convert_image
+
+load_dotenv()
+from db import fs, images  # add users when accounts are added
+from flask import Flask, jsonify, render_template, request, send_file
+from datetime import datetime, timezone
 
 ALLOWED_TYPES = {
     "image/png",
@@ -62,6 +67,25 @@ def create_app():
         image_bytes = upload.read()
         if not image_bytes:
             return jsonify({"error": "The uploaded file is empty."}), 400
+
+        # insert to db
+        try:
+            original_id = fs.put(
+                image_bytes,
+                filename=upload.filename,
+                content_type=content_type or "application/octet-stream",
+            )
+            images.insert_one(
+                {
+                    "original_file_id": original_id,
+                    "filename": upload.filename,
+                    "font_size": font_size,
+                    "spacing": spacing,
+                    "created_at": datetime.now(timezone.utc),
+                }
+            )
+        except Exception:
+            app.logger.warning("Could not save to MongoDB", exc_info=True)
 
         try:
             result = convert_image(
