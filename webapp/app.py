@@ -77,6 +77,7 @@ def create_app():
             )
             images.insert_one(
                 {
+                    "user_id": None,  # TODO: edit when adding accounts later on
                     "original_file_id": original_id,
                     "filename": upload.filename,
                     "font_size": font_size,
