@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Log-In</title>
+<h1>Log-In or Sign-Ip</h1>
+{% if error %}<p style="color:rgb(255, 57, 133)">{{ error }}</p>{% endif %}
+<form method="post">
+    <input name="username" placeholder="Username" required>
+    <input name="password" type="password" placeholder="Password" required>
+    <button>Continue</button>
+</form>
+<p>using a username nonexistent in our database creates a new account!</p>

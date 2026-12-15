@@ -8,6 +8,17 @@
 </head>
 <body>
   <main>
+
+    <nav>
+      {% if session.get("user_id") %}
+        <form method="post" action="{{ url_for('logout') }}" style="display:inline">
+          <button>Log out</button>
+        </form>
+      {% else %}
+        <a href="{{ url_for('login') }}">Log in / Sign up</a>
+      {% endif %}
+    </nav>
+
     <h1>Imagscii</h1>
     <p>Turn a photo into ASCII art. Upload a file or capture one from your camera.</p>
 

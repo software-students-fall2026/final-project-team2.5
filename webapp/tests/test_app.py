@@ -1,11 +1,13 @@
 import io
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, MagicMock
 
 import pytest
 import requests
 
 from app import create_app
 from conversion_service import ConversionError, ConversionResult, ConversionTimeout
+from werkzeug.security import generate_password_hash
+from pymongo.errors import DuplicateKeyError
 
 JPEG = b"\xff\xd8\xffresult"
 PNG = b"\x89PNG\r\n\x1a\nresult"
@@ -18,7 +20,9 @@ def client():
     return app.test_client()
 
 
-def post_image(client, data=b"fakepng", filename="photo.png", font_size="16", spacing="8"):
+def post_image(
+    client, data=b"fakepng", filename="photo.png", font_size="16", spacing="8"
+):
     return client.post(
         "/convert",
         data={
@@ -66,7 +70,9 @@ def test_convert_rejects_non_numeric_settings(client):
     assert b"whole numbers" in response.data
 
 
-@pytest.mark.parametrize("font_size, spacing", [("4", "8"), ("65", "8"), ("16", "0"), ("16", "33")])
+@pytest.mark.parametrize(
+    "font_size, spacing", [("4", "8"), ("65", "8"), ("16", "0"), ("16", "33")]
+)
 def test_convert_rejects_out_of_range_settings(client, font_size, spacing):
     response = post_image(client, font_size=font_size, spacing=spacing)
     assert response.status_code == 400
@@ -79,7 +85,10 @@ def test_convert_rejects_empty_file(client):
     assert b"empty" in response.data
 
 
-@pytest.mark.parametrize("data, mime, name", [(JPEG, "image/jpeg", "ascii.jpg"), (PNG, "image/png", "ascii.png")])
+@pytest.mark.parametrize(
+    "data, mime, name",
+    [(JPEG, "image/jpeg", "ascii.jpg"), (PNG, "image/png", "ascii.png")],
+)
 def test_convert_success(client, data, mime, name):
     result = ConversionResult(data, mime, name)
     with patch("app.convert_image", return_value=result) as mocked:
@@ -89,7 +98,9 @@ def test_convert_success(client, data, mime, name):
     assert response.mimetype == mime
     assert name in response.headers["Content-Disposition"]
     mocked.assert_called_once_with(
-        b"fakepng", 16, 8,
+        b"fakepng",
+        16,
+        8,
         base_url="http://api-client:5001",
         filename="photo.png",
         mimetype="image/png",
@@ -97,14 +108,20 @@ def test_convert_success(client, data, mime, name):
 
 
 def test_convert_upstream_failure(client):
-    with patch("app.convert_image", side_effect=ConversionError("Conversion service is unavailable.")):
+    with patch(
+        "app.convert_image",
+        side_effect=ConversionError("Conversion service is unavailable."),
+    ):
         response = post_image(client)
     assert response.status_code == 502
     assert response.json["error"] == "Conversion service is unavailable."
 
 
 def test_convert_timeout(client):
-    with patch("app.convert_image", side_effect=ConversionTimeout("Conversion timed out. Please try again.")):
+    with patch(
+        "app.convert_image",
+        side_effect=ConversionTimeout("Conversion timed out. Please try again."),
+    ):
         response = post_image(client)
     assert response.status_code == 504
     assert "timed out" in response.json["error"]
@@ -128,7 +145,11 @@ def test_route_uses_http_client(client):
     assert result.status_code == 200
     assert result.data == PNG
     assert post.call_args.args[0] == "http://api-client:5001/convert"
-    assert post.call_args.kwargs["files"]["file"] == ("source.jpg", b"fakepng", "image/jpeg")
+    assert post.call_args.kwargs["files"]["file"] == (
+        "source.jpg",
+        b"fakepng",
+        "image/jpeg",
+    )
     assert post.call_args.kwargs["data"] == {"font_size": "12", "spacing": "4"}
 
 
@@ -140,9 +161,7 @@ def test_route_uses_http_client(client):
         (415, "Unsupported image type."),
     ],
 )
-def test_convert_preserves_upstream_validation_error(
-    client, status_code, message
-):
+def test_convert_preserves_upstream_validation_error(client, status_code, message):
     upstream = Mock(spec=requests.Response)
     upstream.status_code = status_code
     upstream.json.return_value = {"error": message}
@@ -160,9 +179,7 @@ def test_convert_preserves_upstream_validation_error(
 def test_convert_hides_untrusted_upstream_error(client):
     upstream = Mock(spec=requests.Response)
     upstream.status_code = 400
-    upstream.json.return_value = {
-        "error": "Internal exception at private-host:5001"
-    }
+    upstream.json.return_value = {"error": "Internal exception at private-host:5001"}
 
     with patch(
         "conversion_service.requests.post",
@@ -189,6 +206,58 @@ def test_convert_handles_non_json_upstream_error(client):
         response = post_image(client)
 
     assert response.status_code == 413
-    assert response.json["error"] == (
-        "The uploaded image is too large."
+    assert response.json["error"] == ("The uploaded image is too large.")
+
+
+def make_client(monkeypatch, user=None, insert_error=None):
+    users = MagicMock()
+    users.find_one.return_value = user
+    users.insert_one.return_value = MagicMock(inserted_id="abc123")
+    if insert_error:
+        users.insert_one.side_effect = insert_error
+    monkeypatch.setattr("app.users", users)
+    app = create_app()
+    app.testing = True
+    return app.test_client()
+
+
+def test_login_page_loads(monkeypatch):
+    assert make_client(monkeypatch).get("/login").status_code == 200
+
+
+def test_login_missing_fields(monkeypatch):
+    r = make_client(monkeypatch).post("/login", data={"username": "", "password": ""})
+    assert r.status_code == 400
+
+
+def test_login_creates_new_account(monkeypatch):
+    r = make_client(monkeypatch).post(
+        "/login", data={"username": "sam", "password": "x"}
     )
+    assert r.status_code == 302
+
+
+def test_login_duplicate_username(monkeypatch):
+    c = make_client(monkeypatch, insert_error=DuplicateKeyError("dup"))
+    r = c.post("/login", data={"username": "sam", "password": "x"})
+    assert r.status_code == 400
+
+
+def test_login_existing_user_correct_password(monkeypatch):
+    user = {"_id": "u1", "password_hash": generate_password_hash("pw")}
+    r = make_client(monkeypatch, user=user).post(
+        "/login", data={"username": "sam", "password": "pw"}
+    )
+    assert r.status_code == 302
+
+
+def test_login_existing_user_wrong_password(monkeypatch):
+    user = {"_id": "u1", "password_hash": generate_password_hash("pw")}
+    r = make_client(monkeypatch, user=user).post(
+        "/login", data={"username": "sam", "password": "nope"}
+    )
+    assert r.status_code == 401
+
+
+def test_logout_redirects(monkeypatch):
+    assert make_client(monkeypatch).post("/logout").status_code == 302

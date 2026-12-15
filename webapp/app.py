@@ -10,8 +10,19 @@ from conversion_service import (
     convert_image,
 )
 load_dotenv()
-from db import fs, images  # add users when accounts are added
-from flask import Flask, jsonify, render_template, request, send_file
+from db import fs, images, users
+from flask import (
+    Flask,
+    jsonify,
+    render_template,
+    request,
+    send_file,
+    redirect,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
+from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timezone
 
 ALLOWED_TYPES = {
@@ -28,6 +39,63 @@ def create_app():
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
     app.config["API_CLIENT_URL"] = os.getenv("API_CLIENT_URL", "http://localhost:5001")
+    app.secret_key = os.getenv("SECRET_KEY", "dev-only-change-me")
+
+    # allows pass mongodb tests
+    if not app.testing and os.getenv("MONGO_URI"):
+        try:
+            users.create_index("username", unique=True)
+        except Exception:
+            app.logger.warning("Could not create users index", exc_info=True)
+
+    # accounts
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            username = request.form.get("username", "").strip().lower()
+            password = request.form.get("password", "")
+            if not username or not password:
+                return (
+                    render_template(
+                        "authentication.html",
+                        error="Enter a username and a password.",
+                    ),
+                    400,
+                )
+            user = users.find_one({"username": username})
+            if user is None:
+                try:
+                    result = users.insert_one(
+                        {
+                            "username": username,
+                            "password_hash": generate_password_hash(password),
+                            "created_at": datetime.now(timezone.utc),
+                        }
+                    )
+                except DuplicateKeyError:
+                    return (
+                        render_template(
+                            "authentication.html", error="Username is taken."
+                        ),
+                        400,
+                    )
+                session["user_id"] = str(result.inserted_id)
+                return redirect(url_for("index"))
+            if check_password_hash(user["password_hash"], password):
+                session["user_id"] = str(user["_id"])
+                return redirect(url_for("index"))
+            return (
+                render_template(
+                    "authentication.html", error="Wrong username or password."
+                ),
+                401,
+            )
+        return render_template("authentication.html")
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("index"))
 
     @app.get("/")
     def index():
@@ -81,7 +149,7 @@ def create_app():
             )
             images.insert_one(
                 {
-                    "user_id": None,  # TODO: edit when adding accounts later on
+                    "user_id": session.get("user_id"),
                     "original_file_id": original_id,
                     "filename": upload.filename,
                     "font_size": font_size,
