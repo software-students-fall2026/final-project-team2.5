@@ -7,6 +7,7 @@ import requests
 
 from conversion_service import (
     ConversionError,
+    ConversionRejected,
     ConversionResult,
     ConversionTimeout,
     convert_image,
@@ -63,7 +64,7 @@ def test_invalid_response(data):
             convert()
 
 
-@pytest.mark.parametrize("status", [400, 413, 429, 500, 502])
+@pytest.mark.parametrize("status", [429, 500, 502])
 def test_http_errors(status):
     with patch("conversion_service.requests.post", return_value=make_response(b"", status)):
         with pytest.raises(ConversionError, match="unavailable"):
@@ -92,3 +93,67 @@ def test_timeout(error):
     with patch("conversion_service.requests.post", side_effect=error("timeout")):
         with pytest.raises(ConversionTimeout, match="timed out"):
             convert()
+
+@pytest.mark.parametrize(
+    "status, message",
+    [
+        (400, "The uploaded file is not a valid image."),
+        (413, "Image dimensions are too large."),
+        (415, "Unsupported image type."),
+    ],
+)
+def test_validation_errors_preserve_status_and_message(status, message):
+    response = make_response(b"", status)
+    response.json.return_value = {"error": message}
+
+    with patch(
+        "conversion_service.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(ConversionRejected) as error:
+            convert()
+
+    assert error.value.status_code == status
+    assert str(error.value) == message
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"error": "private-host:5001"},
+        {"error": ["bad"]},
+        ["bad"],
+        {},
+        None,
+    ],
+)
+def test_untrusted_validation_message_uses_fallback(payload):
+    response = make_response(b"", 400)
+    response.json.return_value = payload
+
+    with patch(
+        "conversion_service.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(ConversionRejected) as error:
+            convert()
+
+    assert error.value.status_code == 400
+    assert str(error.value) == (
+        "The uploaded image or conversion settings are invalid."
+    )
+
+
+def test_non_json_validation_response_uses_fallback():
+    response = make_response(b"<html>error</html>", 413)
+    response.json.side_effect = ValueError("Invalid JSON")
+
+    with patch(
+        "conversion_service.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(ConversionRejected) as error:
+            convert()
+
+    assert error.value.status_code == 413
+    assert str(error.value) == "The uploaded image is too large."
