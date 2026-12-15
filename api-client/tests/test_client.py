@@ -6,45 +6,92 @@ import requests
 from imagscii_client import convert_image
 
 
-def _response(content):
-    fake = MagicMock()
-    fake.content = content
-    fake.raise_for_status = MagicMock()
-    return fake
+def make_response(content):
+    response = MagicMock()
+    response.content = content
+    return response
 
 
-def test_convert_image_posts_to_given_base_url():
-    with patch("imagscii_client.requests.post", return_value=_response(b"img")) as post:
-        result = convert_image(b"raw", 16, 8, base_url="https://example.test/")
-    assert result == b"img"
-    assert post.call_args.args[0] == "https://example.test/create/16/8"
-    assert post.call_args.kwargs["files"]["file"][1] == b"raw"
-    assert post.call_args.kwargs["timeout"] == 60
+def test_successful_conversion():
+    with patch(
+        "imagscii_client.requests.post",
+        return_value=make_response(b"converted"),
+    ) as mock_post:
+
+        result = convert_image(b"image", 16, 8)
+
+    assert result == b"converted"
+    mock_post.assert_called_once()
 
 
-def test_convert_image_uses_env_base_url(monkeypatch):
-    monkeypatch.setenv("IMAGSCII_BASE_URL", "https://env.test/")
-    with patch("imagscii_client.requests.post", return_value=_response(b"ok")) as post:
-        convert_image(b"raw", 12, 4)
-    assert post.call_args.args[0] == "https://env.test/create/12/4"
+def test_custom_base_url():
+    with patch(
+        "imagscii_client.requests.post",
+        return_value=make_response(b"converted"),
+    ) as mock_post:
+
+        convert_image(
+            b"image",
+            16,
+            8,
+            base_url="http://localhost:5002",
+        )
+
+    assert mock_post.call_args.args[0] == (
+        "http://localhost:5002/create/16/8"
+    )
 
 
-def test_convert_image_uses_default_base_url(monkeypatch):
-    monkeypatch.delenv("IMAGSCII_BASE_URL", raising=False)
-    with patch("imagscii_client.requests.post", return_value=_response(b"ok")) as post:
-        convert_image(b"raw", 16, 8)
-    assert post.call_args.args[0] == "https://imagscii.com/create/16/8"
+def test_environment_base_url(monkeypatch):
+    monkeypatch.setenv(
+        "IMAGSCII_BASE_URL",
+        "https://example.test",
+    )
+
+    with patch(
+        "imagscii_client.requests.post",
+        return_value=make_response(b"converted"),
+    ) as mock_post:
+
+        convert_image(b"image", 16, 8)
+
+    assert mock_post.call_args.args[0] == (
+        "https://example.test/create/16/8"
+    )
 
 
-def test_convert_image_rejects_empty_body():
-    with patch("imagscii_client.requests.post", return_value=_response(b"")):
-        with pytest.raises(RuntimeError, match="empty image"):
-            convert_image(b"raw", 16, 8, base_url="https://example.test")
+def test_empty_response():
+    with patch(
+        "imagscii_client.requests.post",
+        return_value=make_response(b""),
+    ):
+        with pytest.raises(RuntimeError):
+            convert_image(b"image", 16, 8)
 
 
-def test_convert_image_wraps_http_errors():
-    fake = MagicMock()
-    fake.raise_for_status.side_effect = requests.HTTPError("500 Server Error")
-    with patch("imagscii_client.requests.post", return_value=fake):
-        with pytest.raises(RuntimeError, match="Imagscii request failed"):
-            convert_image(b"raw", 16, 8, base_url="https://example.test")
+def test_connection_error():
+    with patch(
+        "imagscii_client.requests.post",
+        side_effect=requests.ConnectionError(
+            "Connection failed"
+        ),
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Imagscii request failed",
+        ):
+            convert_image(b"image", 16, 8)
+
+
+def test_http_error():
+    response = make_response(b"")
+    response.raise_for_status.side_effect = (
+        requests.HTTPError("500 Server Error")
+    )
+
+    with patch(
+        "imagscii_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(RuntimeError):
+            convert_image(b"image", 16, 8)

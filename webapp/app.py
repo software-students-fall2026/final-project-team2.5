@@ -3,8 +3,12 @@ import os
 
 from dotenv import load_dotenv
 
-from conversion_service import ConversionError, ConversionTimeout, convert_image
-
+from conversion_service import (
+    ConversionError,
+    ConversionRejected,
+    ConversionTimeout,
+    convert_image,
+)
 load_dotenv()
 from db import fs, images, users
 from flask import (
@@ -165,13 +169,18 @@ def create_app():
                 filename=upload.filename,
                 mimetype=content_type or "application/octet-stream",
             )
+        except ConversionRejected as exc:
+            app.logger.info(
+                "Conversion rejected with status %s",
+                exc.status_code,
+            )
+            return jsonify({"error": str(exc)}), exc.status_code
         except ConversionTimeout as exc:
             app.logger.warning("Conversion timed out", exc_info=True)
             return jsonify({"error": str(exc)}), 504
         except ConversionError as exc:
             app.logger.warning("Conversion service failed", exc_info=True)
             return jsonify({"error": str(exc)}), 502
-
         return send_file(
             io.BytesIO(result.data),
             mimetype=result.mimetype,
