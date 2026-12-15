@@ -37,6 +37,13 @@ def create_app():
     app.config["API_CLIENT_URL"] = os.getenv("API_CLIENT_URL", "http://localhost:5001")
     app.secret_key = os.getenv("SECRET_KEY", "dev-only-change-me")
 
+    # allows pass mongodb tests
+    if not app.testing and os.getenv("MONGO_URI"):
+        try:
+            users.create_index("username", unique=True)
+        except Exception:
+            app.logger.warning("Could not create users index", exc_info=True)
+
     # accounts
     @app.route("/login", methods=["GET", "POST"])
     def login():
