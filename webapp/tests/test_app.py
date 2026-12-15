@@ -130,3 +130,65 @@ def test_route_uses_http_client(client):
     assert post.call_args.args[0] == "http://api-client:5001/convert"
     assert post.call_args.kwargs["files"]["file"] == ("source.jpg", b"fakepng", "image/jpeg")
     assert post.call_args.kwargs["data"] == {"font_size": "12", "spacing": "4"}
+
+
+@pytest.mark.parametrize(
+    "status_code, message",
+    [
+        (400, "The uploaded file is not a valid image."),
+        (413, "Image dimensions are too large."),
+        (415, "Unsupported image type."),
+    ],
+)
+def test_convert_preserves_upstream_validation_error(
+    client, status_code, message
+):
+    upstream = Mock(spec=requests.Response)
+    upstream.status_code = status_code
+    upstream.json.return_value = {"error": message}
+
+    with patch(
+        "conversion_service.requests.post",
+        return_value=upstream,
+    ):
+        response = post_image(client)
+
+    assert response.status_code == status_code
+    assert response.json == {"error": message}
+
+
+def test_convert_hides_untrusted_upstream_error(client):
+    upstream = Mock(spec=requests.Response)
+    upstream.status_code = 400
+    upstream.json.return_value = {
+        "error": "Internal exception at private-host:5001"
+    }
+
+    with patch(
+        "conversion_service.requests.post",
+        return_value=upstream,
+    ):
+        response = post_image(client)
+
+    assert response.status_code == 400
+    assert b"private-host" not in response.data
+    assert response.json["error"] == (
+        "The uploaded image or conversion settings are invalid."
+    )
+
+
+def test_convert_handles_non_json_upstream_error(client):
+    upstream = Mock(spec=requests.Response)
+    upstream.status_code = 413
+    upstream.json.side_effect = ValueError("Invalid JSON")
+
+    with patch(
+        "conversion_service.requests.post",
+        return_value=upstream,
+    ):
+        response = post_image(client)
+
+    assert response.status_code == 413
+    assert response.json["error"] == (
+        "The uploaded image is too large."
+    )
