@@ -9,3 +9,5 @@ users = db["users"]
 images = db["images"]
 
 fs = gridfs.GridFS(db)
+
+users.create_index("username", unique=True)
