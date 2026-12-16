@@ -261,3 +261,22 @@ def test_login_existing_user_wrong_password(monkeypatch):
 
 def test_logout_redirects(monkeypatch):
     assert make_client(monkeypatch).post("/logout").status_code == 302
+
+
+# history page tests
+def test_history_requires_login(monkeypatch):
+    c = make_client(monkeypatch)
+    assert c.get("/history").status_code == 302
+
+
+def test_history_lists_items(monkeypatch):
+    c = make_client(monkeypatch)
+    with c.session_transaction() as s:
+        s["user_id"] = "u1"
+    monkeypatch.setattr("app.images", MagicMock())
+    assert c.get("/history").status_code == 200
+
+
+def test_file_requires_login(monkeypatch):
+    c = make_client(monkeypatch)
+    assert c.get("/files/507f1f77bcf86cd799439011").status_code == 401

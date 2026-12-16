@@ -9,6 +9,7 @@ from conversion_service import (
     ConversionTimeout,
     convert_image,
 )
+
 load_dotenv()
 from db import fs, images, users
 from flask import (
@@ -20,10 +21,15 @@ from flask import (
     redirect,
     session,
     url_for,
+    abort,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timezone
+from bson import ObjectId
+from bson.errors import InvalidId
+from gridfs.errors import NoFile
+from zoneinfo import ZoneInfo
 
 ALLOWED_TYPES = {
     "image/png",
@@ -47,6 +53,11 @@ def create_app():
             users.create_index("username", unique=True)
         except Exception:
             app.logger.warning("Could not create users index", exc_info=True)
+
+    # mongodb puts time in UTC, convert to EST
+    @app.template_filter("est")
+    def est(dt):
+        return dt.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/New_York"))
 
     # accounts
     @app.route("/login", methods=["GET", "POST"])
@@ -141,13 +152,14 @@ def create_app():
             return jsonify({"error": "The uploaded file is empty."}), 400
 
         # insert to db
+        doc_id = None
         try:
             original_id = fs.put(
                 image_bytes,
                 filename=upload.filename,
                 content_type=content_type or "application/octet-stream",
             )
-            images.insert_one(
+            doc_id = images.insert_one(
                 {
                     "user_id": session.get("user_id"),
                     "original_file_id": original_id,
@@ -156,7 +168,7 @@ def create_app():
                     "spacing": spacing,
                     "created_at": datetime.now(timezone.utc),
                 }
-            )
+            ).inserted_id
         except Exception:
             app.logger.warning("Could not save to MongoDB", exc_info=True)
 
@@ -181,11 +193,58 @@ def create_app():
         except ConversionError as exc:
             app.logger.warning("Conversion service failed", exc_info=True)
             return jsonify({"error": str(exc)}), 502
+
+        if doc_id is not None:
+            try:
+                result_id = fs.put(
+                    result.data,
+                    filename=result.filename,
+                    content_type=result.mimetype,
+                )
+                images.update_one(
+                    {"_id": doc_id}, {"$set": {"result_file_id": result_id}}
+                )
+            except Exception:
+                app.logger.warning("could not save result", exc_info=True)
+
         return send_file(
             io.BytesIO(result.data),
             mimetype=result.mimetype,
             download_name=result.filename,
         )
+
+    # history (account previous image inputs/outputs)
+    @app.get("/history")
+    def history():
+        uid = session.get("user_id")
+        if not uid:
+            return redirect(url_for("login"))
+        items = list(images.find({"user_id": uid}).sort("created_at", -1))
+        return render_template("history.html", items=items)
+
+    # /files only gives logged in user's their own history (security)
+    @app.get("/files/<file_id>")
+    def get_file(file_id):
+        uid = session.get("user_id")
+        if not uid:
+            abort(401)
+        try:
+            oid = ObjectId(file_id)
+        except InvalidId:
+            abort(404)
+        owned = images.find_one(
+            {
+                "user_id": uid,
+                "$or": [{"original_file_id": oid}, {"result_file_id": oid}],
+            }
+        )
+        if not owned:
+            abort(404)
+        try:
+            f = fs.get(oid)
+        except NoFile:
+            abort(404)
+        return send_file(io.BytesIO(f.read()), mimetype=f.content_type)
 
     return app
 

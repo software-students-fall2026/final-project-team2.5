@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>History</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+    .item { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+    .pair { display: flex; gap: 1rem; }
+    .pair img { width: 50%; }
+    small { color: #666; }
+  </style>
+</head>
+<body>
+  <a href="{{ url_for('index') }}">Back</a>
+  <h1>Your history</h1>
+
+  {% for item in items %}
+    <div class="pair">
+        <img src="{{ url_for('get_file', file_id=item.original_file_id) }}" alt="Original">
+        {% if item.result_file_id %}
+          <img src="{{ url_for('get_file', file_id=item.result_file_id) }}" alt="ASCII output">
+          <small>{{ (item.created_at | est).strftime('%b %d, %Y %I:%M %p %Z') }}</small>
+        {% else %}
+          <em>No output saved</em>
+        {% endif %}
+    </div>
+  {% else %}
+    <p>No conversions yet.</p>
+  {% endfor %}
+</body>
+</html>
