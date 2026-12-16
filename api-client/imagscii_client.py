@@ -2,7 +2,7 @@ import os
 
 import requests
 
-DEFAULT_BASE_URL = "https://imagscii.com"
+DEFAULT_BASE_URL = "http://localhost:5002"
 
 
 def convert_image(image_bytes, font_size, spacing, base_url=None):

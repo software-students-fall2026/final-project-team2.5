@@ -1,0 +1,5 @@
+flask>=3.0,<4
+numpy==1.26.4
+pillow>=10.0
+pygame==2.6.1
+gunicorn>=22,<24
