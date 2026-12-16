@@ -4,7 +4,7 @@
 <h1>Your history</h1>
 {% for item in items %}
   <div style="margin-bottom:2rem">
-    <p>{{ item.filename }} · {{ item.created_at.strftime('%Y-%m-%d %H:%M') }} UTC</p>
+    <p>{{ item.filename }} · {{ (item.created_at | est).strftime('%Y-%m-%d %I:%M %p %Z') }}</p>
     <img src="{{ url_for('get_file', file_id=item.original_file_id) }}" width="300" alt="Original">
     {% if item.result_file_id %}
       <img src="{{ url_for('get_file', file_id=item.result_file_id) }}" width="300" alt="ASCII output">

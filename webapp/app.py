@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from bson.errors import InvalidId
 from gridfs.errors import NoFile
+from zoneinfo import ZoneInfo
 
 ALLOWED_TYPES = {
     "image/png",
@@ -52,6 +53,11 @@ def create_app():
             users.create_index("username", unique=True)
         except Exception:
             app.logger.warning("Could not create users index", exc_info=True)
+
+    # mongodb puts time in UTC, convert to EST
+    @app.template_filter("est")
+    def est(dt):
+        return dt.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/New_York"))
 
     # accounts
     @app.route("/login", methods=["GET", "POST"])
