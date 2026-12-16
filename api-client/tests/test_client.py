@@ -37,9 +37,7 @@ def test_custom_base_url():
             base_url="http://localhost:5002",
         )
 
-    assert mock_post.call_args.args[0] == (
-        "http://localhost:5002/create/16/8"
-    )
+    assert mock_post.call_args.args[0] == ("http://localhost:5002/create/16/8")
 
 
 def test_environment_base_url(monkeypatch):
@@ -55,9 +53,7 @@ def test_environment_base_url(monkeypatch):
 
         convert_image(b"image", 16, 8)
 
-    assert mock_post.call_args.args[0] == (
-        "https://example.test/create/16/8"
-    )
+    assert mock_post.call_args.args[0] == ("https://example.test/create/16/8")
 
 
 def test_empty_response():
@@ -72,9 +68,7 @@ def test_empty_response():
 def test_connection_error():
     with patch(
         "imagscii_client.requests.post",
-        side_effect=requests.ConnectionError(
-            "Connection failed"
-        ),
+        side_effect=requests.ConnectionError("Connection failed"),
     ):
         with pytest.raises(
             RuntimeError,
@@ -85,9 +79,7 @@ def test_connection_error():
 
 def test_http_error():
     response = make_response(b"")
-    response.raise_for_status.side_effect = (
-        requests.HTTPError("500 Server Error")
-    )
+    response.raise_for_status.side_effect = requests.HTTPError("500 Server Error")
 
     with patch(
         "imagscii_client.requests.post",
