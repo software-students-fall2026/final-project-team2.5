@@ -1,4 +1,3 @@
-
 import io
 from unittest.mock import patch
 
@@ -70,22 +69,31 @@ def test_bad_file_type(client):
 
 
 def test_bad_settings(client):
-    assert post_image(
-        client,
-        font_size="large",
-    ).status_code == 400
+    assert (
+        post_image(
+            client,
+            font_size="large",
+        ).status_code
+        == 400
+    )
 
-    assert post_image(
-        client,
-        spacing="0",
-    ).status_code == 400
+    assert (
+        post_image(
+            client,
+            spacing="0",
+        ).status_code
+        == 400
+    )
 
 
 def test_empty_upload(client):
-    assert post_image(
-        client,
-        data=b"",
-    ).status_code == 400
+    assert (
+        post_image(
+            client,
+            data=b"",
+        ).status_code
+        == 400
+    )
 
 
 def test_invalid_image(client):
