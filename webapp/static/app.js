@@ -8,6 +8,7 @@ const preview = document.getElementById("preview");
 const convertButton = document.getElementById("convert");
 const status = document.getElementById("status");
 const result = document.getElementById("result");
+const downloadLink = document.getElementById("download-result");
 const fontSizeInput = document.getElementById("font-size");
 const spacingInput = document.getElementById("spacing");
 
@@ -30,6 +31,7 @@ function showPreview(blob) {
   preview.src = previewUrl;
   preview.hidden = false;
   result.hidden = true;
+  downloadLink.hidden = true;
 }
 
 fileInput.addEventListener("change", () => {
@@ -92,6 +94,8 @@ convertButton.addEventListener("click", async () => {
   body.append("font_size", fontSizeInput.value);
   body.append("spacing", spacingInput.value);
   convertButton.disabled = true;
+  result.hidden = true;
+  downloadLink.hidden = true;
   setStatus("Converting...");
   try {
     const response = await fetch("/convert", { method: "POST", body });
@@ -109,12 +113,23 @@ convertButton.addEventListener("click", async () => {
       return;
     }
     const imageBlob = await response.blob();
+
     if (resultUrl) {
       URL.revokeObjectURL(resultUrl);
     }
+
     resultUrl = URL.createObjectURL(imageBlob);
     result.src = resultUrl;
     result.hidden = false;
+
+    downloadLink.href = resultUrl;
+    downloadLink.download =
+      imageBlob.type === "image/png"
+        ? "ascii.png"
+        : "ascii.jpg";
+
+    downloadLink.hidden = false;
+
     setStatus("Done.");
   } catch (error) {
     setStatus("Could not reach the server.");
