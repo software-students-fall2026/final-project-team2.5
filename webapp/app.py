@@ -222,6 +222,22 @@ def create_app():
         items = list(images.find({"user_id": uid}).sort("created_at", -1))
         return render_template("history.html", items=items)
 
+    # delete items in history
+    @app.post("/history/<item_id>/delete")
+    def delete_item(item_id):
+        uid = session.get("user_id")
+        if not uid:
+            return redirect(url_for("login"))
+        try:
+            doc = images.find_one_and_delete({"_id": ObjectId(item_id), "user_id": uid})
+        except Exception:
+            doc = None
+        if doc:
+            for key in ("original_file_id", "result_file_id"):
+                if doc.get(key):
+                    fs.delete(doc[key])
+        return redirect(url_for("history"))
+
     # /files only gives logged in user's their own history (security)
     @app.get("/files/<file_id>")
     def get_file(file_id):

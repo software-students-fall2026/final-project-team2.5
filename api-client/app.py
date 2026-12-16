@@ -1,4 +1,3 @@
-
 import io
 import os
 
@@ -6,7 +5,6 @@ from flask import Flask, jsonify, request, send_file
 from PIL import Image, UnidentifiedImageError
 
 from imagscii_client import convert_image
-
 
 ALLOWED_TYPES = {
     "image/png",
@@ -29,62 +27,43 @@ def create_app():
 
     @app.get("/health")
     def health():
-        return jsonify({
-            "status": "ok",
-            "service": "api-client",
-        })
+        return jsonify(
+            {
+                "status": "ok",
+                "service": "api-client",
+            }
+        )
 
     @app.errorhandler(413)
     def file_too_large(_error):
-        return jsonify({
-            "error": "Maximum upload size is 8 MB."
-        }), 413
+        return jsonify({"error": "Maximum upload size is 8 MB."}), 413
 
     @app.post("/convert")
     def convert():
         upload = request.files.get("file")
 
         if upload is None or not upload.filename:
-            return jsonify({
-                "error": "An image file is required."
-            }), 400
+            return jsonify({"error": "An image file is required."}), 400
 
-        content_type = (
-            upload.mimetype or ""
-        ).split(";")[0].strip().lower()
+        content_type = (upload.mimetype or "").split(";")[0].strip().lower()
 
         if content_type and content_type not in ALLOWED_TYPES:
-            return jsonify({
-                "error": "Unsupported image type."
-            }), 415
+            return jsonify({"error": "Unsupported image type."}), 415
 
         # Validate conversion settings.
         try:
-            font_size = int(
-                request.form.get("font_size", "16")
-            )
-            spacing = int(
-                request.form.get("spacing", "8")
-            )
+            font_size = int(request.form.get("font_size", "16"))
+            spacing = int(request.form.get("spacing", "8"))
         except ValueError:
-            return jsonify({
-                "error": "Settings must be whole numbers."
-            }), 400
+            return jsonify({"error": "Settings must be whole numbers."}), 400
 
-        if not (
-            8 <= font_size <= 64
-            and 1 <= spacing <= 32
-        ):
-            return jsonify({
-                "error": "Settings are out of range."
-            }), 400
+        if not (8 <= font_size <= 64 and 1 <= spacing <= 32):
+            return jsonify({"error": "Settings are out of range."}), 400
 
         image_bytes = upload.read()
 
         if not image_bytes:
-            return jsonify({
-                "error": "The uploaded file is empty."
-            }), 400
+            return jsonify({"error": "The uploaded file is empty."}), 400
 
         # Validate and normalize the uploaded image.
         try:
@@ -94,9 +73,7 @@ def create_app():
             ) as image:
 
                 if image.width * image.height > MAX_IMAGE_PIXELS:
-                    return jsonify({
-                        "error": "Image dimensions are too large."
-                    }), 413
+                    return jsonify({"error": "Image dimensions are too large."}), 413
 
                 normalized = io.BytesIO()
 
@@ -108,16 +85,12 @@ def create_app():
                 image_bytes = normalized.getvalue()
 
         except Image.DecompressionBombError:
-            return jsonify({
-                "error": "Image dimensions are too large."
-            }), 413
+            return jsonify({"error": "Image dimensions are too large."}), 413
 
         except (UnidentifiedImageError, OSError, ValueError):
             app.logger.warning("Invalid image uploaded")
 
-            return jsonify({
-                "error": "The uploaded file is not a valid image."
-            }), 400
+            return jsonify({"error": "The uploaded file is not a valid image."}), 400
 
         # Send the normalized image to Imagscii.
         try:
@@ -130,12 +103,16 @@ def create_app():
         except RuntimeError:
             app.logger.exception("Imagscii conversion failed")
 
-            return jsonify({
-                "error": (
-                    "Imagscii is unavailable or "
-                    "failed to convert the image."
-                )
-            }), 502
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "Imagscii is unavailable or " "failed to convert the image."
+                        )
+                    }
+                ),
+                502,
+            )
 
         # Validate the image returned by Imagscii.
         try:
@@ -163,13 +140,12 @@ def create_app():
             OSError,
             ValueError,
         ):
-            app.logger.warning(
-                "Imagscii returned an invalid image"
-            )
+            app.logger.warning("Imagscii returned an invalid image")
 
-            return jsonify({
-                "error": "Imagscii did not return a valid JPEG or PNG."
-            }), 502
+            return (
+                jsonify({"error": "Imagscii did not return a valid JPEG or PNG."}),
+                502,
+            )
 
         app.logger.info("Image converted successfully")
 

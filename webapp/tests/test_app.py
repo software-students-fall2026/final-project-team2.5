@@ -280,3 +280,33 @@ def test_history_lists_items(monkeypatch):
 def test_file_requires_login(monkeypatch):
     c = make_client(monkeypatch)
     assert c.get("/files/507f1f77bcf86cd799439011").status_code == 401
+
+
+def test_delete_requires_login(monkeypatch):
+    c = make_client(monkeypatch)
+    r = c.post("/history/507f1f77bcf86cd799439011/delete")
+    assert r.status_code == 302
+
+
+# history delete items
+def test_delete_removes_item_and_files(monkeypatch):
+    c = make_client(monkeypatch)
+    with c.session_transaction() as s:
+        s["user_id"] = "u1"
+    images, fs = MagicMock(), MagicMock()
+    images.find_one_and_delete.return_value = {
+        "original_file_id": "a",
+        "result_file_id": "b",
+    }
+    monkeypatch.setattr("app.images", images)
+    monkeypatch.setattr("app.fs", fs)
+    r = c.post("/history/507f1f77bcf86cd799439011/delete")
+    assert r.status_code == 302
+    assert fs.delete.call_count == 2
+
+
+def test_delete_invalid_id(monkeypatch):
+    c = make_client(monkeypatch)
+    with c.session_transaction() as s:
+        s["user_id"] = "u1"
+    assert c.post("/history/not-an-id/delete").status_code == 302

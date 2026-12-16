@@ -96,19 +96,13 @@ def convert_image(image_bytes, font_size, spacing, *, base_url, filename, mimety
         response.raise_for_status()
 
     except requests.Timeout as exc:
-        raise ConversionTimeout(
-            "Conversion timed out. Please try again."
-        ) from exc
+        raise ConversionTimeout("Conversion timed out. Please try again.") from exc
 
     except requests.RequestException as exc:
-        raise ConversionError(
-            "Conversion service is unavailable."
-        ) from exc
+        raise ConversionError("Conversion service is unavailable.") from exc
 
     if response.status_code != 200:
-        raise ConversionError(
-            "Conversion service returned an unexpected status."
-        )
+        raise ConversionError("Conversion service returned an unexpected status.")
 
     data = response.content
 
@@ -118,6 +112,4 @@ def convert_image(image_bytes, font_size, spacing, *, base_url, filename, mimety
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return ConversionResult(data, "image/png", "ascii.png")
 
-    raise ConversionError(
-        "Conversion service returned an invalid image."
-    )
+    raise ConversionError("Conversion service returned an invalid image.")

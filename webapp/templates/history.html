@@ -20,8 +20,11 @@
     <div class="pair">
         <img src="{{ url_for('get_file', file_id=item.original_file_id) }}" alt="Original">
         {% if item.result_file_id %}
-          <img src="{{ url_for('get_file', file_id=item.result_file_id) }}" alt="ASCII output">
-          <small>{{ (item.created_at | est).strftime('%b %d, %Y %I:%M %p %Z') }}</small>
+            <img src="{{ url_for('get_file', file_id=item.result_file_id) }}" alt="ASCII output">
+            <small>{{ (item.created_at | est).strftime('%b %d, %Y %I:%M %p %Z') }}</small>
+            <form method="post" action="{{ url_for('delete_item', item_id=item._id) }}">
+                <button>Delete</button>
+            </form>
         {% else %}
           <em>No output saved</em>
         {% endif %}
